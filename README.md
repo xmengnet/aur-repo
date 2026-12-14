@@ -27,12 +27,16 @@ sudo pacman -S <package>
 
 ## 工作流
 
+构建和发布拆成两个 workflow：`build-repo`（只读 token）负责 matrix `makepkg`，
+`publish`（contents: write）由构建完成事件触发，合并数据库并上传 Release。
+
 | 触发 | 行为 |
 | --- | --- |
-| push 到 `main` | 对比上一提交，**只构建 `packages/` 里改动过的包**，成功后发布 |
+| push 到 `main` | 对比上一提交，**只构建 `packages/` 里改动过的包**；全部成功后 `publish` 自动发布 |
 | `pull_request` | 只构建改动过的包做校验，不发布 |
 | 每周一 03:00 UTC | 全量重建，跟进 `-git` 包和官方依赖升级 |
-| `workflow_dispatch` | 默认全量；`packages` 输入可指定单个/多个包，`force_all` 强制全量 |
+| `workflow_dispatch`（build-repo） | 默认全量；`packages` 输入可指定单个/多个包，`force_all` 强制全量 |
+| `workflow_dispatch`（publish） | 用 `run_id` 重新发布某次构建的产物，不重新编译 |
 
 只构建变化的包不会让仓库缺包：`publish` 会先下载已有的 `xmengnet.db`，再用
 `repo-add` 把这次的新包合并进去，未变动的条目原样保留。仅修改本 README 或
@@ -44,9 +48,23 @@ workflow 的推送会显示 `no package changes; nothing to build`，不会占�
 gh workflow run build-repo -R xmengnet/aur-repo
 ```
 
-或手动触发时把 `force_all` 勾上。
+只重建某一个包：
+
+```bash
+gh workflow run build-repo -R xmengnet/aur-repo -f packages=quiet-md
+```
+
+手动重新发布某次构建（例如上次构建成功但上传失败）：
+
+```bash
+gh workflow run publish.yml -R xmengnet/aur-repo -f run_id=<build run id>
+```
 
 任一矩阵构建失败时 `publish` 不会运行，避免发布半个仓库。
+
+> 发布 Release 时不要给 `repo` tag 指定 `target` 为含 workflow 改动的提交：
+> `GITHUB_TOKEN` 没有 `workflows` scope，创建这种 tag 会被 403 拦下。tag 只是
+> 资产容器，默认指向主分支 HEAD 即可。
 
 ## 添加一个包
 
