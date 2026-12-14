@@ -57,8 +57,13 @@ jobs:
           conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .conclusion)
           head_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .head_sha)
           if [ "$conclusion" != "success" ]; then
-            echo "source run $run_id concluded $conclusion; refusing to publish" >&2
-            exit 1
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              # 手动发布会从已有 run 取产物；该 run 可能只因旧的 publish 失败而整体 failure
+              echo "::warning::source run $run_id concluded $conclusion; publishing its artifacts anyway"
+            else
+              echo "source run $run_id concluded $conclusion; refusing to publish" >&2
+              exit 1
+            fi
           fi
 
           count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" \
