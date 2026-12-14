@@ -110,6 +110,8 @@ jobs:
       - name: Update repository release
         env:
           GH_TOKEN: ${{ github.token }}
+          # 发布 job 没有 checkout，gh 无法从 git remote 推断仓库
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
