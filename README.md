@@ -28,17 +28,19 @@ sudo pacman-key --add /tmp/xmengnet-keyring.asc
 sudo pacman-key --lsign-key <KEY_ID>
 ```
 
-**B. 安装 `xmengnet-keyring` 包（自动 populate，后续换密钥走包升级）**
+**B. 安装 `xmengnet-keyring` 包（本地 .pkg，自动 populate，后续换密钥走包升级）**
 
-首次要临时信任仓库才能装 keyring 包，装完再收紧：
+先下载包再 `pacman -U`，本地文件默认 `LocalFileSigLevel = Optional`，不要求先信任仓库：
 
 ```bash
-# 先把上面 [xmengnet] 的 SigLevel 临时改成 Optional TrustAll
-sudo pacman -Sy xmengnet-keyring
-# 包安装后已 pacman-key --populate xmengnet
-# 再把 SigLevel 改回 DatabaseRequired PackageNever
-sudo pacman -Syu
+curl -fLO https://github.com/xmengnet/aur-repo/releases/download/repo/xmengnet-keyring-20261214-1-any.pkg.tar.zst
+sudo pacman -U ./xmengnet-keyring-20261214-1-any.pkg.tar.zst
+# 包安装时已执行 pacman-key --populate xmengnet
 ```
+
+如果 `LocalFileSigLevel = Required`，退回方式 A，或先把 `[xmengnet]` 临时设为
+`SigLevel = Optional TrustAll` 再 `pacman -Sy xmengnet-keyring`，装完改回
+`DatabaseRequired PackageNever`。
 
 ```bash
 sudo pacman -Syu
@@ -51,6 +53,17 @@ sudo pacman -S <package>
 >
 > 两种方式都仍需要在 `pacman.conf` 里写 `[xmengnet]` 和 `Server`：pacman 没有第三方源
 > 的自动订阅机制；keyring 包解决的是密钥导入/轮换，不是仓库配置。
+
+### 常见问题
+
+- **首次 `pacman -Sy` 提示密钥未知 / 是否导入公钥**：这是引导阶段，密钥还没进
+  pacman 的 keyring。先按 A 手动导入或按 B 安装 keyring 包；我们的密钥没有发布到
+  keyserver，直接回答 Y 去 keyserver 取会失败。
+- **`paru -U <Release 包 URL>` 报 `.pkg.tar.zst.sig` 404**：单包未签名，且裸 URL
+  走全局 `RemoteFileSigLevel`，与仓库的 `PackageNever` 无关。请用
+  `pacman -Syu` + `pacman -S <pkg>`，不要用 `-U` 装仓库包。
+- **装完 keyring 后仍有 TrustAll**：把 `[xmengnet]` 的 `SigLevel` 改成
+  `DatabaseRequired PackageNever`，再 `pacman -Syu`。
 
 ## 工作流
 
