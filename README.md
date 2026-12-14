@@ -29,10 +29,22 @@ sudo pacman -S <package>
 
 | 触发 | 行为 |
 | --- | --- |
-| push 到 `main`（`packages/**` 或工作流本身变化） | 发现 `packages/*/PKGBUILD`，矩阵构建全部包，成功后发布 |
-| `pull_request` | 只构建校验，不发布 |
+| push 到 `main` | 对比上一提交，**只构建 `packages/` 里改动过的包**，成功后发布 |
+| `pull_request` | 只构建改动过的包做校验，不发布 |
 | 每周一 03:00 UTC | 全量重建，跟进 `-git` 包和官方依赖升级 |
-| `workflow_dispatch` | 手动全量构建并发布 |
+| `workflow_dispatch` | 默认全量；`packages` 输入可指定单个/多个包，`force_all` 强制全量 |
+
+只构建变化的包不会让仓库缺包：`publish` 会先下载已有的 `xmengnet.db`，再用
+`repo-add` 把这次的新包合并进去，未变动的条目原样保留。仅修改本 README 或
+workflow 的推送会显示 `no package changes; nothing to build`，不会占用构建资源。
+
+**首次初始化**（Release `repo` 还不存在时）需要跑一次全量：
+
+```bash
+gh workflow run build-repo -R xmengnet/aur-repo
+```
+
+或手动触发时把 `force_all` 勾上。
 
 任一矩阵构建失败时 `publish` 不会运行，避免发布半个仓库。
 

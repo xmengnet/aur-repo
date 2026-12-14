@@ -14,6 +14,15 @@ on:
     # 每周一 03:00 UTC 全量重建，跟住 -git 包和官方依赖升级
     - cron: '0 3 * * 1'
   workflow_dispatch:
+    inputs:
+      packages:
+        description: '只构建这些包（逗号或空格分隔）；留空表示全部'
+        required: false
+        default: ''
+      force_all:
+        description: '忽略 packages 输入，全量构建'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,23 +36,93 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
+      has_packages: ${{ steps.list.outputs.has_packages }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+          FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
-          mapfile -t pkgs < <(find packages -mindepth 1 -maxdepth 1 -type d \
+
+          mapfile -t all < <(find packages -mindepth 1 -maxdepth 1 -type d \
             -exec test -f '{}/PKGBUILD' \; -print | sed 's|^packages/||' | sort)
-          if [ "${#pkgs[@]}" -eq 0 ]; then
+          if [ "${#all[@]}" -eq 0 ]; then
             echo 'no packages found under packages/' >&2
             exit 1
           fi
-          printf '%s\n' "${pkgs[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))' > matrix.json
+
+          case "$EVENT" in
+            schedule)
+              selected=$(printf '%s\n' "${all[@]}")
+              ;;
+            workflow_dispatch)
+              if [ "$FORCE_ALL" = "true" ] || [ -z "${INPUT_PACKAGES//[ ,]/}" ]; then
+                selected=$(printf '%s\n' "${all[@]}")
+              else
+                selected=$(printf '%s' "$INPUT_PACKAGES" | tr ',' ' ' | tr -s ' ' '\n' | sed '/^$/d')
+                while IFS= read -r p; do
+                  if ! printf '%s\n' "${all[@]}" | grep -qx "$p"; then
+                    echo "unknown package: $p" >&2
+                    exit 1
+                  fi
+                done <<< "$selected"
+              fi
+              ;;
+            push)
+              # 首次推送或 force-push 没有可比较的 before，退化为全量
+              if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+                 || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+                selected=$(printf '%s\n' "${all[@]}")
+              else
+                selected=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- packages \
+                  | awk -F/ 'NF >= 3 { print $2 }' | sort -u)
+              fi
+              ;;
+            pull_request)
+              selected=$(git diff --name-only "$PR_BASE" "$PR_HEAD" -- packages \
+                | awk -F/ 'NF >= 3 { print $2 }' | sort -u)
+              ;;
+            *)
+              selected=$(printf '%s\n' "${all[@]}")
+              ;;
+          esac
+
+          # 只保留当前仍存在的包目录（删除包时不尝试构建）
+          filtered=""
+          while IFS= read -r p; do
+            if [ -n "$p" ] && [ -f "packages/$p/PKGBUILD" ]; then
+              filtered+="$p"$'\n'
+            fi
+          done <<< "$selected"
+
+          if [ -z "$filtered" ]; then
+            echo 'no package changes; nothing to build'
+            echo 'matrix=[]' >> "$GITHUB_OUTPUT"
+            echo 'has_packages=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          mapfile -t pkgs < <(printf '%s' "$filtered" | sort -u)
+          printf 'building %s package(s):\n' "${#pkgs[@]}"
+          printf '  %s\n' "${pkgs[@]}"
+          printf '%s\n' "${pkgs[@]}" \
+            | jq -R -s -c 'split("\n") | map(select(length > 0))' > matrix.json
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo 'has_packages=true' >> "$GITHUB_OUTPUT"
+
 
   build:
     name: Build ${{ matrix.package }}
     needs: discover
+    if: needs.discover.outputs.has_packages == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 180
@@ -88,7 +167,12 @@ jobs:
   publish:
     name: Publish to GitHub Release
     needs: [discover, build]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: |
+      always() &&
+      needs.discover.outputs.has_packages == 'true' &&
+      needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     permissions:
