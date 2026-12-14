@@ -85,6 +85,19 @@ jobs:
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Probe publish permission
+        if: steps.source.outputs.artifact_count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth status || true
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$GITHUB_RUN_ID-permission-probe" \
+            -f name="permission probe" \
+            -F draft=true >/dev/null
+          echo 'draft release probe succeeded'
+
       - name: Update repository release
         if: steps.source.outputs.artifact_count != '0'
         env:
