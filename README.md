@@ -14,7 +14,16 @@
 ```ini
 [xmengnet]
 Server = https://github.com/xmengnet/aur-repo/releases/download/repo
-SigLevel = Optional TrustAll
+SigLevel = DatabaseRequired PackageNever
+```
+
+导入仓库公钥（一次性）：
+
+```bash
+curl -fsSL https://github.com/xmengnet/aur-repo/releases/download/repo/xmengnet-keyring.asc \
+  -o /tmp/xmengnet-keyring.asc
+sudo pacman-key --add /tmp/xmengnet-keyring.asc
+sudo pacman-key --lsign-key <KEY_ID>
 ```
 
 ```bash
@@ -22,8 +31,9 @@ sudo pacman -Syu
 sudo pacman -S <package>
 ```
 
-> 当前仓库**未签名**，所以用 `Optional TrustAll`。签名方案见下方 Roadmap；开启后请改成
-> `SigLevel = DatabaseRequired PackageNever` 并导入仓库公钥。
+> 只签数据库（`repo-add` 产物手工 `gpg --detach-sign`），包本身不签名，所以是
+> `DatabaseRequired PackageNever`。`<KEY_ID>` 见 Release asset
+> `xmengnet-keyring.asc` 的指纹或仓库 Secrets 里的 `REPO_GPG_KEY_ID`。
 
 ## 工作流
 
@@ -96,7 +106,9 @@ CI 额外做了两件事：把 `/etc/makepkg.conf` 的 `debug` 关掉（不发�
 - 旧版本包资产不会自动删除，Release 会随发版慢慢变大；后续加 prune。
 - 发布目标目前是 GitHub Release；后续可把 publish 的最后一步换成
   `rclone` 同步到服务器 WebDAV/网盘目录，或 R2。
-- 未签名。计划用专用 GPG 密钥 `repo-add -s -k` 签数据库，并在 Release 里提供公钥。
+- 签名使用维护者现有 GPG 主密钥；数据库签名由 `gpg --detach-sign` 生成，公钥作为
+  Release asset `xmengnet-keyring.asc` 提供。需要 Secrets：`REPO_GPG_KEY_ID`、
+  `REPO_GPG_PRIVATE_KEY`、`REPO_GPG_PASSPHRASE`。
 
 ## Layout
 

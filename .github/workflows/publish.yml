@@ -35,7 +35,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Prepare container
-        run: pacman -Syu --needed --noconfirm github-cli
+        run: pacman -Syu --needed --noconfirm github-cli gnupg
 
       # 这个 workflow 不 checkout，所有 gh 调用都要显式给仓库
       - name: Resolve source run
@@ -85,11 +85,28 @@ jobs:
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Import signing key
+        if: steps.source.outputs.artifact_count != '0'
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.REPO_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ] || [ -z "${GPG_KEY_ID:-}" ]; then
+            echo '::error::REPO_GPG_PRIVATE_KEY / REPO_GPG_KEY_ID are not set' >&2
+            exit 1
+          fi
+          install -d -m700 "$HOME/.gnupg"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --list-secret-keys --keyid-format=long "$GPG_KEY_ID"
+
       - name: Update repository release
         if: steps.source.outputs.artifact_count != '0'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          GPG_KEY_ID: ${{ secrets.REPO_GPG_KEY_ID }}
+          GPG_PASSPHRASE: ${{ secrets.REPO_GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
 
@@ -130,11 +147,32 @@ jobs:
           # repo-add 会留一份上一版数据库备份，别把它也发上去
           rm -f ./*.old
 
+          if [ -z "${GPG_PASSPHRASE:-}" ]; then
+            echo '::error::REPO_GPG_PASSPHRASE is not set' >&2
+            exit 1
+          fi
+
+          # 手工签数据库（repo-add -s 无法非交互传入密钥口令）
+          for f in "${REPO_NAME}.db.tar.gz" "${REPO_NAME}.files.tar.gz"; do
+            if [ -f "$f" ]; then
+              gpg --batch --yes --pinentry-mode loopback \
+                --passphrase "$GPG_PASSPHRASE" \
+                --local-user "$GPG_KEY_ID" --detach-sign "$f"
+            fi
+          done
+          gpg --batch --armor --export "$GPG_KEY_ID" > "${REPO_NAME}-keyring.asc"
+
           # Release 资产不支持符号链接；pacman 会先请求不带 .tar.gz 的名字
           rm -f "${REPO_NAME}.db" "${REPO_NAME}.files"
           cp "${REPO_NAME}.db.tar.gz" "${REPO_NAME}.db"
+          if [ -f "${REPO_NAME}.db.tar.gz.sig" ]; then
+            cp "${REPO_NAME}.db.tar.gz.sig" "${REPO_NAME}.db.sig"
+          fi
           if [ -f "${REPO_NAME}.files.tar.gz" ]; then
             cp "${REPO_NAME}.files.tar.gz" "${REPO_NAME}.files"
+            if [ -f "${REPO_NAME}.files.tar.gz.sig" ]; then
+              cp "${REPO_NAME}.files.tar.gz.sig" "${REPO_NAME}.files.sig"
+            fi
           fi
 
           gh release upload repo ./* --clobber
