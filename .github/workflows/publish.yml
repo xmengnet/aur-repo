@@ -162,6 +162,13 @@ jobs:
           done
           gpg --batch --armor --export "$GPG_KEY_ID" > "${REPO_NAME}-keyring.asc"
 
+          # 单包也签；裸 URL 安装会按 RemoteFileSigLevel 找 <pkg>.sig
+          for p in "${pkgs[@]}"; do
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$GPG_PASSPHRASE" \
+              --local-user "$GPG_KEY_ID" --detach-sign "$p"
+          done
+
           # Release 资产不支持符号链接；pacman 会先请求不带 .tar.gz 的名字。
           # repo-add 还会把 .db.sig/.files.sig 建成指向 .tar.gz.sig 的符号链接，
           # 先删掉再复制，否则 cp 报 "same file"。

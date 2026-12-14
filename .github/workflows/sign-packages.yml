@@ -1,0 +1,59 @@
+name: sign-packages
+
+# 给 Release 里已有的 .pkg.tar.zst 补 .sig（不重新构建、不改数据库）。
+# 新构建的包以后由 publish.yml 直接签名。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pacman-repo
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Sign release packages
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Prepare container
+        run: pacman -Syu --needed --noconfirm github-cli gnupg
+
+      - name: Import signing key and sign all packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GPG_PRIVATE_KEY: ${{ secrets.REPO_GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.REPO_GPG_KEY_ID }}
+          GPG_PASSPHRASE: ${{ secrets.REPO_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GPG_PRIVATE_KEY:-}" ] || [ -z "${GPG_KEY_ID:-}" ] || [ -z "${GPG_PASSPHRASE:-}" ]; then
+            echo '::error::REPO_GPG_PRIVATE_KEY / REPO_GPG_KEY_ID / REPO_GPG_PASSPHRASE must be set' >&2
+            exit 1
+          fi
+
+          install -d -m700 "$HOME/.gnupg"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+
+          mkdir -p pkgs
+          cd pkgs
+          gh release download repo --pattern '*.pkg.tar.zst'
+
+          shopt -s nullglob
+          files=(./*.pkg.tar.zst)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo '::error::no .pkg.tar.zst assets found in release repo' >&2
+            exit 1
+          fi
+
+          for p in "${files[@]}"; do
+            echo "signing $p"
+            gpg --batch --yes --pinentry-mode loopback \
+              --passphrase "$GPG_PASSPHRASE" \
+              --local-user "$GPG_KEY_ID" --detach-sign "$p"
+          done
+
+          gh release upload repo ./*.pkg.tar.zst.sig --clobber

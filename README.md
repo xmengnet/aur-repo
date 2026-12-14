@@ -47,8 +47,8 @@ sudo pacman -Syu
 sudo pacman -S <package>
 ```
 
-> 只签数据库（`repo-add` 产物手工 `gpg --detach-sign`），包本身不签名，所以是
-> `DatabaseRequired PackageNever`。`<KEY_ID>` 见 Release asset
+> 数据库和每个 `.pkg.tar.zst` 都用同一把密钥签名。全部包都带 `.sig` 后，仓库可以收紧到
+> `SigLevel = PackageRequired DatabaseRequired`；`<KEY_ID>` 见 Release asset
 > `xmengnet-keyring.asc` 的指纹或仓库 Secrets 里的 `REPO_GPG_KEY_ID`。
 >
 > 两种方式都仍需要在 `pacman.conf` 里写 `[xmengnet]` 和 `Server`：pacman 没有第三方源
@@ -59,16 +59,17 @@ sudo pacman -S <package>
 - **首次 `pacman -Sy` 提示密钥未知 / 是否导入公钥**：这是引导阶段，密钥还没进
   pacman 的 keyring。先按 A 手动导入或按 B 安装 keyring 包；我们的密钥没有发布到
   keyserver，直接回答 Y 去 keyserver 取会失败。
-- **`paru -U <Release 包 URL>` 报 `.pkg.tar.zst.sig` 404**：单包未签名，且裸 URL
-  走全局 `RemoteFileSigLevel`，与仓库的 `PackageNever` 无关。请用
-  `pacman -Syu` + `pacman -S <pkg>`，不要用 `-U` 装仓库包。
+- **`paru -U <Release 包 URL>` 报 `.pkg.tar.zst.sig` 404**：该资产是在加单包签名之前
+  发布的。跑一次 `sign-packages` workflow 补签即可，之后新构建的包会自动带 `.sig`。
+  仓库安装仍然优先用 `pacman -Syu` + `pacman -S <pkg>`。
 - **装完 keyring 后仍有 TrustAll**：把 `[xmengnet]` 的 `SigLevel` 改成
-  `DatabaseRequired PackageNever`，再 `pacman -Syu`。
+  `PackageRequired DatabaseRequired`（或保守的 `DatabaseRequired PackageNever`），
+  再 `pacman -Syu`。
 
 ## 工作流
 
 构建和发布拆成两个 workflow：`build-repo`（只读 token）负责 matrix `makepkg`，
-`publish`（contents: write）由构建完成事件触发，合并数据库并上传 Release。
+`publish`（contents: write）由构建完成事件触发，合并数据库、签数据库和单包并上传 Release。
 
 | 触发 | 行为 |
 | --- | --- |
@@ -77,6 +78,7 @@ sudo pacman -S <package>
 | 每周一 03:00 UTC | 全量重建，跟进 `-git` 包和官方依赖升级 |
 | `workflow_dispatch`（build-repo） | 默认全量；`packages` 输入可指定单个/多个包，`force_all` 强制全量 |
 | `workflow_dispatch`（publish） | 用 `run_id` 重新发布某次构建的产物，不重新编译 |
+| `workflow_dispatch`（sign-packages） | 给 Release 里已有但没签名的包补 `.sig`，不重新编译 |
 
 只构建变化的包不会让仓库缺包：`publish` 会先下载已有的 `xmengnet.db`，再用
 `repo-add` 把这次的新包合并进去，未变动的条目原样保留。仅修改本 README 或
