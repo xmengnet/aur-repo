@@ -14,7 +14,7 @@
 ```ini
 [xmengnet]
 Server = https://github.com/xmengnet/aur-repo/releases/download/repo
-SigLevel = DatabaseRequired PackageNever
+SigLevel = PackageRequired DatabaseRequired
 ```
 
 导入仓库公钥（一次性，二选一）：
@@ -40,14 +40,14 @@ sudo pacman -U ./xmengnet-keyring-20261214-1-any.pkg.tar.zst
 
 如果 `LocalFileSigLevel = Required`，退回方式 A，或先把 `[xmengnet]` 临时设为
 `SigLevel = Optional TrustAll` 再 `pacman -Sy xmengnet-keyring`，装完改回
-`DatabaseRequired PackageNever`。
+`PackageRequired DatabaseRequired`。
 
 ```bash
 sudo pacman -Syu
 sudo pacman -S <package>
 ```
 
-> 数据库和每个 `.pkg.tar.zst` 都用同一把密钥签名。全部包都带 `.sig` 后，仓库可以收紧到
+> 数据库和每个 `.pkg.tar.zst` 都用同一把密钥签名，所以仓库使用
 > `SigLevel = PackageRequired DatabaseRequired`；`<KEY_ID>` 见 Release asset
 > `xmengnet-keyring.asc` 的指纹或仓库 Secrets 里的 `REPO_GPG_KEY_ID`。
 >
