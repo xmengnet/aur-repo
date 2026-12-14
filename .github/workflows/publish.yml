@@ -103,17 +103,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SOURCE_SHA: ${{ steps.source.outputs.head_sha }}
         run: |
           set -euo pipefail
 
           if gh release view repo >/dev/null 2>&1; then
             echo "release repo already exists"
           else
-            gh release create repo \
-              --target "$SOURCE_SHA" \
-              --title "pacman repository" \
-              --notes "Binary pacman repository. Assets are the database and built packages."
+            # 不走 --target：创建指向含 workflow 改动提交的 tag 会被
+            # workflow 文件权限守卫拦下（GITHUB_TOKEN 没有 workflows scope）。
+            # 仓库 tag 只是资产容器，指向默认分支 HEAD 即可。
+            gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name=repo \
+              -f name="pacman repository" \
+              -f body="Binary pacman repository. Assets are the database and built packages." \
+              >/dev/null
           fi
 
           mkdir -p repo
