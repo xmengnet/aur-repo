@@ -17,13 +17,27 @@ Server = https://github.com/xmengnet/aur-repo/releases/download/repo
 SigLevel = DatabaseRequired PackageNever
 ```
 
-导入仓库公钥（一次性）：
+导入仓库公钥（一次性，二选一）：
+
+**A. 手动导入（少装一个包）**
 
 ```bash
 curl -fsSL https://github.com/xmengnet/aur-repo/releases/download/repo/xmengnet-keyring.asc \
   -o /tmp/xmengnet-keyring.asc
 sudo pacman-key --add /tmp/xmengnet-keyring.asc
 sudo pacman-key --lsign-key <KEY_ID>
+```
+
+**B. 安装 `xmengnet-keyring` 包（自动 populate，后续换密钥走包升级）**
+
+首次要临时信任仓库才能装 keyring 包，装完再收紧：
+
+```bash
+# 先把上面 [xmengnet] 的 SigLevel 临时改成 Optional TrustAll
+sudo pacman -Sy xmengnet-keyring
+# 包安装后已 pacman-key --populate xmengnet
+# 再把 SigLevel 改回 DatabaseRequired PackageNever
+sudo pacman -Syu
 ```
 
 ```bash
@@ -34,6 +48,9 @@ sudo pacman -S <package>
 > 只签数据库（`repo-add` 产物手工 `gpg --detach-sign`），包本身不签名，所以是
 > `DatabaseRequired PackageNever`。`<KEY_ID>` 见 Release asset
 > `xmengnet-keyring.asc` 的指纹或仓库 Secrets 里的 `REPO_GPG_KEY_ID`。
+>
+> 两种方式都仍需要在 `pacman.conf` 里写 `[xmengnet]` 和 `Server`：pacman 没有第三方源
+> 的自动订阅机制；keyring 包解决的是密钥导入/轮换，不是仓库配置。
 
 ## 工作流
 

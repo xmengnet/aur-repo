@@ -1,0 +1,21 @@
+post_install() {
+  _populate
+}
+
+post_upgrade() {
+  _populate
+}
+
+_populate() {
+  if [ ! -x /usr/bin/pacman-key ] || [ ! -d /etc/pacman.d/gnupg ]; then
+    return 0
+  fi
+
+  /usr/bin/pacman-key --populate xmengnet
+
+  if grep -A5 '^\[xmengnet\]' /etc/pacman.conf 2>/dev/null | grep -q 'TrustAll'; then
+    printf '\n==> xmengnet keyring installed.\n'
+    printf '    You can now replace the [xmengnet] SigLevel with:\n'
+    printf '    SigLevel = DatabaseRequired PackageNever\n\n'
+  fi
+}

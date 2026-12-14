@@ -1,0 +1,23 @@
+# Maintainer: xmengnet <my@liyp.cc>
+
+pkgname=xmengnet-keyring
+pkgver=20261214
+pkgrel=1
+pkgdesc='PGP keyring for the xmengnet pacman repository'
+arch=('any')
+url='https://github.com/xmengnet/aur-repo'
+license=('GPL-3.0-or-later')
+depends=('pacman' 'gnupg')
+install="${pkgname}.install"
+source=('xmengnet.gpg'
+        'xmengnet-trusted'
+        'xmengnet-revoked')
+sha256sums=('f2b84079138bc2a9323300b0d9afbf87c990cdeeea707f039f25c61c5d72c091'
+            'fa4082455be1e6b90934a6df7a9bd4b82a2237a24985c93158955714cf0685d2'
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+
+package() {
+  install -d "$pkgdir/usr/share/pacman/keyrings"
+  install -m644 xmengnet.gpg xmengnet-trusted xmengnet-revoked \
+    "$pkgdir/usr/share/pacman/keyrings/"
+}

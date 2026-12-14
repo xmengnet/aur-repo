@@ -1,0 +1,18 @@
+pkgbase = xmengnet-keyring
+	pkgdesc = PGP keyring for the xmengnet pacman repository
+	pkgver = 20261214
+	pkgrel = 1
+	url = https://github.com/xmengnet/aur-repo
+	install = xmengnet-keyring.install
+	arch = any
+	license = GPL-3.0-or-later
+	depends = pacman
+	depends = gnupg
+	source = xmengnet.gpg
+	source = xmengnet-trusted
+	source = xmengnet-revoked
+	sha256sums = f2b84079138bc2a9323300b0d9afbf87c990cdeeea707f039f25c61c5d72c091
+	sha256sums = fa4082455be1e6b90934a6df7a9bd4b82a2237a24985c93158955714cf0685d2
+	sha256sums = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+pkgname = xmengnet-keyring
