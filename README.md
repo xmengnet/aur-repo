@@ -14,13 +14,21 @@
 
 ```ini
 [xmengnet]
-Server = https://mirror.liyp.cc/archlinux/$arch
 Server = https://github.com/xmengnet/aur-repo/releases/download/repo
 SigLevel = PackageRequired DatabaseRequired
 ```
 
-第一行是 R2 镜像（快、出站免费），第二行是 GitHub Release 兜底：镜像还没同步到
-新包时 pacman 会自动回退。只用 Release 的话删掉第一行即可。
+如果部署了 R2 镜像（见 [mirror/README.md](mirror/README.md)），把镜像地址放在第一行，
+Release 留作兜底：
+
+```ini
+[xmengnet]
+Server = https://<your-mirror-domain>/archlinux/$arch
+Server = https://github.com/xmengnet/aur-repo/releases/download/repo
+SigLevel = PackageRequired DatabaseRequired
+```
+
+镜像还没同步到新包时 pacman 会自动回退到 Release。
 
 导入仓库公钥（一次性，二选一）：
 
@@ -119,7 +127,7 @@ gh workflow run publish.yml -R xmengnet/aur-repo -f run_id=<build run id>
 GitHub Release 在国内下载慢，可以把产物同步到 Cloudflare R2，由 Worker 对外提供：
 
 ```text
-R2 桶 mirror
+R2 桶 <bucket>
 └── archlinux/x86_64/   数据库、签名、公钥、所有 .pkg.tar.zst
 ```
 
@@ -128,6 +136,8 @@ R2 桶 mirror
 - `mirror/worker.js` 从 R2 读对象，只缓存带版本号的包，数据库永远回源，
   透传 `Range` 支持断点续传。
 - 没配置 R2 secrets 时整步跳过，Release 照常工作。
+- 桶名、域名、账号都不入库：`mirror/wrangler.toml` 被 gitignore，CI 用
+  `R2_BUCKET` secret 和 `MIRROR_DOMAIN` variable 现场生成。
 
 配置步骤、配额和客户端写法见 [mirror/README.md](mirror/README.md)。
 

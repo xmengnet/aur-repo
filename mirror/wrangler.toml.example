@@ -1,0 +1,23 @@
+# Template for the mirror Worker. Copy to wrangler.toml and fill in your own
+# bucket and domain; wrangler.toml is gitignored so the repository stays free
+# of account-specific values.
+#
+#   cp wrangler.toml.example wrangler.toml
+#   npx wrangler deploy
+#
+# CI generates wrangler.toml from the R2_BUCKET secret and the MIRROR_DOMAIN
+# repository variable, so nothing has to be committed.
+
+name = "xmengnet-mirror"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "<your-bucket>"
+
+# A custom domain is required for the Cache API to work; *.workers.dev
+# deployments silently ignore caches.default.
+[[routes]]
+pattern = "mirror.example.com"
+custom_domain = true
