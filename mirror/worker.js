@@ -78,7 +78,11 @@ async function page(request, ctx, name, ttl, render) {
 async function object(request, env, ctx, url) {
   const key = decodeURIComponent(url.pathname.slice(1));
   const range = request.headers.get("range");
-  const cacheable = IMMUTABLE.test(key) && range === null;
+  // Cloudflare's edge adds "Range: bytes=0-" when it proxies to a Worker, so
+  // that one counts as a full request: it may use the cache and is answered
+  // with 200. Genuine partial ranges bypass the cache.
+  const fullRequest = range === null || /^bytes=0-$/.test(range.trim());
+  const cacheable = IMMUTABLE.test(key) && fullRequest;
   const cache = caches.default;
   const cacheKey = new Request(url.toString(), { method: "GET" });
 
@@ -100,16 +104,21 @@ async function object(request, env, ctx, url) {
     headers.set("last-modified", obj.uploaded.toUTCString());
   }
 
+  // Cloudflare's edge adds "Range: bytes=0-" when it proxies to a Worker, so a
+  // range that covers the whole object has to be answered as a normal 200:
+  // otherwise every request is a 206 and nothing is cached.
+  const partial = obj.range && !coversWholeObject(obj.range, obj.size);
+
   // pacman sends If-Modified-Since for the database; R2 bindings do not
   // answer conditional requests, so compare against the upload time here.
-  if (!range && obj.uploaded) {
+  if (!partial && obj.uploaded) {
     const since = Date.parse(request.headers.get("if-modified-since") ?? "");
     if (!Number.isNaN(since) && obj.uploaded.getTime() <= since) {
       return new Response(null, { status: 304, headers });
     }
   }
 
-  if (obj.range) {
+  if (partial) {
     const { offset, length } = resolveRange(obj.range, obj.size);
     headers.set("content-range", `bytes ${offset}-${offset + length - 1}/${obj.size}`);
     headers.set("content-length", String(length));
@@ -132,6 +141,13 @@ async function object(request, env, ctx, url) {
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
   return response;
+}
+
+function coversWholeObject(range, size) {
+  if (range.suffix !== undefined) return range.suffix >= size;
+  const offset = range.offset ?? 0;
+  const length = range.length ?? size - offset;
+  return offset === 0 && length >= size;
 }
 
 // R2 reports a suffix range ("bytes=-500") as `suffix` instead of offset and
