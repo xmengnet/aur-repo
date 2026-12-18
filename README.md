@@ -119,7 +119,7 @@ gh workflow run publish.yml -R xmengnet/aur-repo -f run_id=<build run id>
 GitHub Release 在国内下载慢，可以把产物同步到 Cloudflare R2，由 Worker 对外提供：
 
 ```text
-R2 桶 xmengnet-mirror
+R2 桶 mirror
 └── archlinux/x86_64/   数据库、签名、公钥、所有 .pkg.tar.zst
 ```
 

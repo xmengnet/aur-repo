@@ -15,7 +15,7 @@ R2 桶本身可以绑定自定义域名直接对外，但社区反馈自定义�
 
 ## 一次性配置
 
-1. **建桶**：Cloudflare 控制台 → R2 → Create bucket，名字例如 `xmengnet-mirror`。
+1. **建桶**：Cloudflare 控制台 → R2 → Create bucket，名字例如 `mirror`。
    不需要开启 Public access，Worker 通过 binding 访问。
 
 2. **建 API Token**（只给 CI 上传用，Worker 不需要）：
@@ -42,7 +42,7 @@ R2 桶本身可以绑定自定义域名直接对外，但社区反馈自定义�
    | `R2_ACCOUNT_ID` | 账号 ID |
    | `R2_ACCESS_KEY_ID` | API token 的 Access Key ID |
    | `R2_SECRET_ACCESS_KEY` | API token 的 Secret Access Key |
-   | `R2_BUCKET` | 桶名，例如 `xmengnet-mirror` |
+   | `R2_BUCKET` | 桶名，例如 `mirror` |
 
    没配置这些 secret 时 `publish` 会跳过上传，GitHub Release 照常工作。
 
