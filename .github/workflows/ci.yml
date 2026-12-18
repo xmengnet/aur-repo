@@ -156,6 +156,23 @@ jobs:
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
 
+      - name: Import upstream PGP keys
+        working-directory: packages/${{ matrix.package }}
+        run: |
+          # PKGBUILD 带 validpgpkeys 时，提前导入上游签名公钥
+          runuser -u builder -- env HOME=/home/builder bash -ec '
+            source ./PKGBUILD
+            for k in ${validpgpkeys[@]-}; do
+              [ -n "$k" ] || continue
+              ok=""
+              for i in 1 2 3; do
+                if gpg --keyserver keyserver.ubuntu.com --recv-keys "$k"; then ok=1; break; fi
+                sleep 5
+              done
+              [ -n "$ok" ] || { echo "failed to recv key $k" >&2; exit 1; }
+            done
+          '
+
       - name: makepkg
         working-directory: packages/${{ matrix.package }}
         run: |
