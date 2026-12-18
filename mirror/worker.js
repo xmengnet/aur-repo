@@ -56,6 +56,18 @@ export default {
     object.writeHttpMetadata(headers);
     headers.set("etag", object.httpEtag);
     headers.set("accept-ranges", "bytes");
+    if (object.uploaded) {
+      headers.set("last-modified", object.uploaded.toUTCString());
+    }
+
+    // pacman sends If-Modified-Since for the database; R2 bindings do not
+    // answer conditional requests, so compare against the upload time here.
+    if (!range && object.uploaded) {
+      const since = Date.parse(request.headers.get("if-modified-since") ?? "");
+      if (!Number.isNaN(since) && object.uploaded.getTime() <= since) {
+        return new Response(null, { status: 304, headers });
+      }
+    }
 
     if (object.range) {
       const { offset, length } = resolveRange(object.range, object.size);
