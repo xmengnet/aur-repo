@@ -1,0 +1,85 @@
+name: mirror-backfill
+
+# 把 Release 里已有的全部产物同步到 R2，并删掉数据库里没有的旧版本。
+# publish 只上传本次构建的包，所以启用 R2 之前发布的包需要跑一次这个。
+# 幂等：rclone copy 会跳过已存在的对象。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pacman-repo
+  cancel-in-progress: false
+
+env:
+  REPO_NAME: xmengnet
+
+jobs:
+  backfill:
+    name: Backfill R2 mirror
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Prepare container
+        run: pacman -Syu --needed --noconfirm github-cli rclone
+
+      - name: Sync release assets to R2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${R2_BUCKET:-}" ]; then
+            echo '::error::R2_ACCOUNT_ID / R2_BUCKET are not set' >&2
+            exit 1
+          fi
+
+          mkdir -p assets
+          cd assets
+          gh release download repo \
+            --pattern '*.pkg.tar.zst' \
+            --pattern '*.pkg.tar.zst.sig' \
+            --pattern "${REPO_NAME}.db*" \
+            --pattern "${REPO_NAME}.files*" \
+            --pattern "${REPO_NAME}-keyring.asc"
+
+          dest="r2:${R2_BUCKET}/archlinux/x86_64"
+          rclone copy "$PWD" "$dest" \
+            --transfers 8 --checkers 8 --s3-no-check-bucket --progress
+
+          # 数据库里列出的包才是要保留的
+          mapfile -t keep < <(bsdtar -xOf "${REPO_NAME}.db.tar.gz" --include '*/desc' \
+            | awk '/^%FILENAME%$/{getline; print}' | sort -u)
+          if [ "${#keep[@]}" -eq 0 ]; then
+            echo '::error::could not read %FILENAME% from the database' >&2
+            exit 1
+          fi
+
+          mapfile -t remote < <(rclone lsf "$dest" --files-only)
+          : > /tmp/prune.txt
+          for f in "${remote[@]}"; do
+            case "$f" in
+              *.pkg.tar.zst|*.pkg.tar.zst.sig) ;;
+              *) continue ;;
+            esac
+            base="${f%.sig}"
+            if ! printf '%s\n' "${keep[@]}" | grep -qxF "$base"; then
+              printf 'archlinux/x86_64/%s\n' "$f" >> /tmp/prune.txt
+            fi
+          done
+          if [ -s /tmp/prune.txt ]; then
+            echo "pruning $(wc -l < /tmp/prune.txt) old object(s)"
+            rclone delete "r2:${R2_BUCKET}" --files-from-raw /tmp/prune.txt
+          fi
+
+          echo '== mirror contents'
+          rclone lsf "$dest" --files-only
