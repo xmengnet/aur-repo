@@ -135,6 +135,16 @@ jobs:
         run: |
           pacman -Sy --needed --noconfirm archlinux-keyring
           pacman -Syu --needed --noconfirm git sudo
+          # 启用本仓库已发布的二进制源，让包能依赖仓库里的其他 AUR 包
+          # （如 umbriel-git 依赖 xdg-desktop-portal-umbriel-git）。
+          # 仅构建环境使用，TrustAll 不影响对外发布的 SigLevel 要求。
+          cat >> /etc/pacman.conf <<EOF
+
+          [xmengnet]
+          Server = https://github.com/xmengnet/aur-repo/releases/download/repo
+          SigLevel = Optional TrustAll
+          EOF
+          pacman -Sy --noconfirm
 
       - uses: actions/checkout@v4
 
