@@ -184,6 +184,16 @@ jobs:
         working-directory: packages/${{ matrix.package }}
         run: ls -lh *.pkg.tar.zst
 
+      - name: Sanitize package filenames
+        working-directory: packages/${{ matrix.package }}
+        run: |
+          # epoch 的冒号（如 1:1.2.3）不允许出现在 artifact 路径和
+          # Release 资产名里，统一替换为下划线；数据库按实际文件名记录
+          for f in *.pkg.tar.zst; do
+            [ -e "$f" ] || continue
+            case "$f" in *:*) mv -v "$f" "${f//:/_}";; esac
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.package }}
