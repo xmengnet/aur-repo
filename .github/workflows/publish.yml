@@ -35,7 +35,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Prepare container
-        run: pacman -Syu --needed --noconfirm github-cli gnupg
+        run: pacman -Syu --needed --noconfirm github-cli gnupg rclone
 
       # 这个 workflow 不 checkout，所有 gh 调用都要显式给仓库
       - name: Resolve source run
@@ -186,3 +186,58 @@ jobs:
           fi
 
           gh release upload repo ./* --clobber
+
+      # 可选：把同一份产物同步到 R2，由 mirror/worker.js 对外提供。
+      # 没配置 R2 secrets 时整步跳过，GitHub Release 仍是唯一来源。
+      - name: Sync to R2 mirror
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${R2_BUCKET:-}" ]; then
+            echo 'R2 is not configured; skipping the mirror upload'
+            exit 0
+          fi
+
+          dest="r2:${R2_BUCKET}/archlinux/x86_64"
+          cd repo
+
+          rclone copy "$PWD" "$dest" \
+            --include '*.pkg.tar.zst' \
+            --include '*.pkg.tar.zst.sig' \
+            --include "${REPO_NAME}.db*" \
+            --include "${REPO_NAME}.files*" \
+            --include "${REPO_NAME}-keyring.asc" \
+            --transfers 8 --checkers 8 --s3-no-check-bucket
+
+          # 数据库里列出的包才是要保留的；其余旧版本从 R2 删掉，
+          # 否则 10 GB 免费额度会被历史版本吃满。
+          mapfile -t keep < <(bsdtar -xOf "${REPO_NAME}.db.tar.gz" --include '*/desc' \
+            | awk '/^%FILENAME%$/{getline; print}' | sort -u)
+          if [ "${#keep[@]}" -eq 0 ]; then
+            echo '::error::could not read %FILENAME% from the database' >&2
+            exit 1
+          fi
+
+          mapfile -t remote < <(rclone lsf "$dest" --files-only)
+          : > /tmp/prune.txt
+          for f in "${remote[@]}"; do
+            case "$f" in
+              *.pkg.tar.zst|*.pkg.tar.zst.sig) ;;
+              *) continue ;;
+            esac
+            base="${f%.sig}"
+            if ! printf '%s\n' "${keep[@]}" | grep -qxF "$base"; then
+              printf 'archlinux/x86_64/%s\n' "$f" >> /tmp/prune.txt
+            fi
+          done
+          if [ -s /tmp/prune.txt ]; then
+            echo "pruning $(wc -l < /tmp/prune.txt) old object(s)"
+            rclone delete "r2:${R2_BUCKET}" --files-from-raw /tmp/prune.txt
+          fi

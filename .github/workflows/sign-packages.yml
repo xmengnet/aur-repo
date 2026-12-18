@@ -19,7 +19,7 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Prepare container
-        run: pacman -Syu --needed --noconfirm github-cli gnupg
+        run: pacman -Syu --needed --noconfirm github-cli gnupg rclone
 
       - name: Import signing key and sign all packages
         env:
@@ -57,3 +57,22 @@ jobs:
           done
 
           gh release upload repo ./*.pkg.tar.zst.sig --clobber
+
+      - name: Sync signatures to R2 mirror
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${R2_BUCKET:-}" ]; then
+            echo 'R2 is not configured; skipping the mirror upload'
+            exit 0
+          fi
+          rclone copy pkgs "r2:${R2_BUCKET}/archlinux/x86_64" \
+            --include '*.pkg.tar.zst.sig' \
+            --transfers 8 --checkers 8 --s3-no-check-bucket

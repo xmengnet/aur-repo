@@ -5,7 +5,8 @@
 - PKGBUILD 写在本仓库 `packages/<pkgname>/`（从 [AUR](https://aur.archlinux.org/) 同步）
 - 推送后在工作流里用 `makepkg` 在 `archlinux:base-devel` 容器中构建
 - 构建全部通过后，`repo-add` 更新数据库，连同 `.pkg.tar.zst` 一起上传到固定 tag 的 GitHub Release `repo`
-- 用户把该 Release 当作 pacman 源使用
+- 配置了 R2 时，同一份产物还会同步到 Cloudflare R2，由 `mirror/worker.js` 对外提供（见 [mirror/README.md](mirror/README.md)）
+- 用户把 Release 或 R2 镜像当作 pacman 源使用
 
 ## 使用
 
@@ -13,9 +14,13 @@
 
 ```ini
 [xmengnet]
+Server = https://mirror.liyp.cc/archlinux/$arch
 Server = https://github.com/xmengnet/aur-repo/releases/download/repo
 SigLevel = PackageRequired DatabaseRequired
 ```
+
+第一行是 R2 镜像（快、出站免费），第二行是 GitHub Release 兜底：镜像还没同步到
+新包时 pacman 会自动回退。只用 Release 的话删掉第一行即可。
 
 导入仓库公钥（一次性，二选一）：
 
@@ -79,6 +84,7 @@ sudo pacman -S <package>
 | `workflow_dispatch`（build-repo） | 默认全量；`packages` 输入可指定单个/多个包，`force_all` 强制全量 |
 | `workflow_dispatch`（publish） | 用 `run_id` 重新发布某次构建的产物，不重新编译 |
 | `workflow_dispatch`（sign-packages） | 给 Release 里已有但没签名的包补 `.sig`，不重新编译 |
+| push 到 `mirror/**` | 部署 R2 镜像的 Worker（需要 `CLOUDFLARE_API_TOKEN`） |
 
 只构建变化的包不会让仓库缺包：`publish` 会先下载已有的 `xmengnet.db`，再用
 `repo-add` 把这次的新包合并进去，未变动的条目原样保留。仅修改本 README 或
@@ -107,6 +113,23 @@ gh workflow run publish.yml -R xmengnet/aur-repo -f run_id=<build run id>
 > 发布 Release 时不要给 `repo` tag 指定 `target` 为含 workflow 改动的提交：
 > `GITHUB_TOKEN` 没有 `workflows` scope，创建这种 tag 会被 403 拦下。tag 只是
 > 资产容器，默认指向主分支 HEAD 即可。
+
+## R2 镜像（可选）
+
+GitHub Release 在国内下载慢，可以把产物同步到 Cloudflare R2，由 Worker 对外提供：
+
+```text
+R2 桶 xmengnet-mirror
+└── archlinux/x86_64/   数据库、签名、公钥、所有 .pkg.tar.zst
+```
+
+- `publish` 在 Release 上传后，用 `rclone` 把同一份文件推到 R2，并删掉数据库里
+  已不存在的旧版本（否则 10 GB 免费额度会被历史包吃满）。
+- `mirror/worker.js` 从 R2 读对象，只缓存带版本号的包，数据库永远回源，
+  透传 `Range` 支持断点续传。
+- 没配置 R2 secrets 时整步跳过，Release 照常工作。
+
+配置步骤、配额和客户端写法见 [mirror/README.md](mirror/README.md)。
 
 ## 添加一个包
 

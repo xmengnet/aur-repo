@@ -1,0 +1,20 @@
+# Cloudflare Worker that serves the pacman mirror out of R2.
+#
+# Deploy with `npx wrangler deploy` from this directory, or let
+# .github/workflows/deploy-mirror.yml do it on push.
+#
+# Change `bucket_name` and the route to match your own bucket and domain.
+
+name = "xmengnet-mirror"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "xmengnet-mirror"
+
+# A custom domain is required for the Cache API to work; *.workers.dev
+# deployments silently ignore caches.default.
+[[routes]]
+pattern = "mirror.liyp.cc"
+custom_domain = true
