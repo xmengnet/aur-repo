@@ -159,8 +159,10 @@ jobs:
       - name: Import upstream PGP keys
         working-directory: packages/${{ matrix.package }}
         run: |
-          # PKGBUILD 带 validpgpkeys 时，提前导入上游签名公钥
-          runuser -u builder -- env HOME=/home/builder bash -ec '
+          # PKGBUILD 带 validpgpkeys 时，提前导入上游签名公钥。
+          # CARCH 由 makepkg 设置，这里 source 前要自己给，否则带架构分支的
+          # PKGBUILD（如 bowel）会走到 "Unsupported architecture" 并 exit 1。
+          runuser -u builder -- env HOME=/home/builder CARCH=x86_64 bash -ec '
             source ./PKGBUILD
             for k in ${validpgpkeys[@]-}; do
               [ -n "$k" ] || continue
